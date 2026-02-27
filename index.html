@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>POS FINAL VERSION</title>
+    <script src="https://www.gstatic.com/firebasejs/9.15.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.15.0/firebase-firestore-compat.js"></script>
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+    <style>
+        :root { --mlbb: #8e44ad; --transfer: #27ae60; --dark: #1e272e; --bg: #f4f6f9; --primary: #3f51b5; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg); padding: 10px; margin: 0; }
+        .container { max-width: 500px; margin: auto; }
+        .owner-section { background: var(--dark); color: white; padding: 20px; border-radius: 20px; margin-bottom: 15px; display: none; }
+        .total-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 15px; }
+        .mini-card { background: rgba(255,255,255,0.1); padding: 10px; border-radius: 10px; text-align: center; font-size: 11px; }
+        .card { background: white; padding: 20px; border-radius: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); margin-bottom: 20px; position: relative; overflow: hidden; }
+        
+        .lock-overlay { 
+            display: none; 
+            background: rgba(255,255,255,0.98); 
+            position: absolute; 
+            top:0; left:0; width:100%; height:100%; 
+            z-index: 1000; 
+            align-items: center; 
+            justify-content: center; 
+            flex-direction: column; 
+            text-align: center; 
+        }
+        
+        label { font-size: 11px; font-weight: bold; color: var(--primary); }
+        select, input { width: 100%; padding: 12px; margin: 5px 0 12px 0; border-radius: 10px; border: 1px solid #ddd; box-sizing: border-box; font-size: 14px; }
+        .main-btn { width: 100%; padding: 15px; background: var(--primary); color: white; border: none; border-radius: 12px; font-weight: bold; cursor: pointer; }
+        .list-item { background: white; padding: 15px; border-radius: 15px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 2px 5px rgba(0,0,0,0.05); }
+        .price-info { text-align: right; flex-grow: 1; margin-right: 15px; }
+        .profit-amt { font-size: 12px; font-weight: bold; color: #27ae60; }
+        .del-btn { color: #ff4757; cursor: pointer; background: none; border: none; }
+        .hidden { display: none; }
+        .status-btn { width: 100%; padding: 12px; border-radius: 10px; border: none; font-weight: bold; color: white; cursor: pointer; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <button onclick="toggleOwnerDashboard()" style="width:100%; padding:10px; border-radius:10px; border:1px dashed var(--primary); background:none; color:var(--primary); font-weight:bold; margin-bottom:15px;">Admin Dashboard</button>
+
+    <div id="ownerPanel" class="owner-section">
+        <div style="display:flex; justify-content: space-between; align-items:center;">
+            <h3 style="margin:0;">Insights</h3>
+            <input type="date" id="viewDate" onchange="loadSales()" style="width:auto; padding:5px; border-radius:5px;">
+        </div>
+        <div style="text-align:center; margin:15px 0;"><small style="opacity:0.7">NET PROFIT</small><h1 id="allProfit" style="margin:0; color:#2ecc71;">0 K</h1></div>
+        <div class="total-grid">
+            <div class="mini-card"><small>SALES</small><b id="totalSale">0</b></div>
+            <div class="mini-card"><small>DIA PROFIT</small><b id="mlbbProfitDisp">0</b></div>
+            <div class="mini-card" style="background:var(--transfer)"><small>MONEY PROFIT</small><b id="moneyProfitDisp">0</b></div>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:20px; padding-top:15px; border-top: 1px solid rgba(255,255,255,0.1);">
+            <button onclick="updateCloudSettings('isLocked', true)" class="status-btn" style="background:#ff4757;">🔴 စာရင်းပိတ် (ALL)</button>
+            <button onclick="updateCloudSettings('isLocked', false)" class="status-btn" style="background:#2e86de;">🔵 စာရင်းဖွင့် (ALL)</button>
+        </div>
+        <button onclick="copySummary()" style="width:100%; margin-top:15px; background:rgba(255,255,255,0.1); color:white; border:none; padding:12px; border-radius:10px; font-weight:bold;">Copy Detailed Summary</button>
+    </div>
+
+    <div class="card" id="formArea">
+        <div id="lockOverlay" class="lock-overlay">
+            <span class="material-icons" style="font-size:45px; color:#ff4757;">lock</span>
+            <p style="font-weight:bold; color:#333;">ဆိုင်စာရင်းပိတ်ထားပါသည်</p>
+            <small>Admin မှ ပြန်ဖွင့်ပေးရန် လိုအပ်သည်</small>
+        </div>
+        
+        <div style="display:flex; gap:10px;">
+            <div style="flex:1;"><label>SC RATE</label><input type="number" id="scRate" oninput="pushSCRate(this.value)"></div>
+            <div style="flex:1;"><label>CATEGORY</label>
+                <select id="mainType" onchange="toggleFields()">
+                    <option value="MLBB">💎 MLBB</option>
+                    <option value="Transfer">💸 Money</option>
+                </select>
+            </div>
+        </div>
+
+        <div id="mlbbGroup">
+            <label>PACK</label>
+            <select id="diaPack" onchange="updateCost()">
+                <option value="0" data-sc="0">-- ရွေးပါ --</option>
+                <optgroup label="2X Diamonds">
+                    <option value="50+50 Dia" data-sc="39">50+50 Dia</option>
+                    <option value="150+150 Dia" data-sc="116.9">150+150 Dia</option>
+                    <option value="250+250 Dia" data-sc="187.5">250+250 Dia</option>
+                    <option value="500+500 Dia" data-sc="385">500+500 Dia</option>
+                </optgroup>
+                <optgroup label="Normal Diamonds">
+                    <option value="86 Dia" data-sc="61.5">86 Dia</option>
+                    <option value="172 Dia" data-sc="122">172 Dia</option>
+                    <option value="257 Dia" data-sc="177.5">257 Dia</option>
+                    <option value="343 Dia" data-sc="239">343 Dia</option>
+                    <option value="429 Dia" data-sc="299.5">429 Dia</option>
+                    <option value="514 Dia" data-sc="355">514 Dia</option>
+                    <option value="600 Dia" data-sc="416.5">600 Dia</option>
+                    <option value="706 Dia" data-sc="480">706 Dia</option>
+                    <option value="878 Dia" data-sc="602">878 Dia</option>
+                    <option value="1050 Dia" data-sc="724">1050 Dia</option>
+                    <option value="2195 Dia" data-sc="1453">2195 Dia</option>
+                    <option value="3688 Dia" data-sc="2424">3688 Dia</option>
+                    <option value="5532 Dia" data-sc="3660">5532 Dia</option>
+                    <option value="9288 Dia" data-sc="6079">9288 Dia</option>
+                </optgroup>
+                <optgroup label="Passes">
+                    <option value="Weekly Pass" data-sc="76">Weekly Pass</option>
+                    <option value="Twilight Pass" data-sc="402.5">Twilight Pass</option>
+                </optgroup>
+            </select>
+            <input type="text" id="playerId" placeholder="Customer name">
+        </div>
+
+        <div id="transferGroup" class="hidden">
+            <label>BANK</label>
+            <select id="bankName">
+                <option value="KPay">KPay</option><option value="WavePay">WavePay</option>
+                <option value="KBZ Bank">KBZ Bank</option><option value="CB Bank/Pay">CB Bank/Pay</option>
+                <option value="AYA Bank/Pay">AYA Bank/Pay</option><option value="Yoma Bank">Yoma Bank</option>
+                <option value="uabpay">uabpay</option><option value="OK$">OK$</option><option value="Mytel Pay">Mytel Pay</option>
+            </select>
+            <label>ACTION</label>
+            <select id="transferAction"><option value="လွှဲ">လွှဲ (Out)</option><option value="ထုတ်">ထုတ် (In)</option></select>
+        </div>
+
+        <div style="display:flex; gap:10px;">
+            <div style="flex:1;"><label>အရင်း</label><input type="number" id="cost" placeholder="0"></div>
+            <div style="flex:1;"><label>ရောင်းဈေး</label><input type="number" id="sale" placeholder="0"></div>
+        </div>
+        <button onclick="saveData()" id="saveBtn" class="main-btn">SAVE TRANSACTION</button>
+    </div>
+    <span style="font-size:16px; font-weight:bold; margin:10px 5px; display:block;">ယနေ့မှတ်တမ်း</span>
+    <div id="salesList"></div>
+</div>
+
+<script>
+    const firebaseConfig = {
+        apiKey: "AIzaSyAnpm1rcRiJKz1cHfzEEwyrHpeLDMu-pIw",
+        authDomain: "new-pos-system-cd358.firebaseapp.com",
+        projectId: "new-pos-system-cd358",
+        storageBucket: "new-pos-system-cd358.firebasestorage.app",
+        messagingSenderId: "850496462463",
+        appId: "1:850496462463:web:dce467c5ae49792b3d694a"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.firestore();
+    const OWNER_PIN = "515705";
+    const todayStr = new Date().toLocaleDateString('en-CA');
+    document.getElementById('viewDate').value = todayStr;
+
+    // Cloud Sync Fix
+    function syncAllDevices() {
+        db.collection("settings").doc("appConfig").onSnapshot(doc => {
+            if(doc.exists) {
+                const data = doc.data();
+                const overlay = document.getElementById('lockOverlay');
+                if(data.isLocked) {
+                    overlay.style.setProperty('display', 'flex', 'important');
+                } else {
+                    overlay.style.setProperty('display', 'none', 'important');
+                }
+                if (document.activeElement !== document.getElementById('scRate')) {
+                    document.getElementById('scRate').value = data.scRate || 115;
+                    updateCost();
+                }
+            }
+        });
+    }
+
+    async function updateCloudSettings(field, value) {
+        let updateObj = {}; updateObj[field] = value;
+        await db.collection("settings").doc("appConfig").set(updateObj, { merge: true });
+    }
+
+    function pushSCRate(val) {
+        updateCost();
+        updateCloudSettings('scRate', parseFloat(val) || 0);
+    }
+
+    function toggleOwnerDashboard() { if(prompt("Owner PIN:") === OWNER_PIN) document.getElementById('ownerPanel').style.display = 'block'; }
+    function toggleFields() {
+        const isMLBB = document.getElementById('mainType').value === 'MLBB';
+        document.getElementById('mlbbGroup').classList.toggle('hidden', !isMLBB);
+        document.getElementById('transferGroup').classList.toggle('hidden', isMLBB);
+        updateCost();
+    }
+    function updateCost() {
+        if(document.getElementById('mainType').value === 'MLBB') {
+            const sc = parseFloat(document.getElementById('diaPack').selectedOptions[0].getAttribute('data-sc')) || 0;
+            const rate = parseFloat(document.getElementById('scRate').value) || 0;
+            document.getElementById('cost').value = Math.round(sc * rate);
+        }
+    }
+    async function saveData() {
+        const sale = parseFloat(document.getElementById('sale').value) || 0;
+        const cost = parseFloat(document.getElementById('cost').value) || 0;
+        if(sale === 0) return alert("ဈေးနှုန်းထည့်ပါ");
+        const type = document.getElementById('mainType').value;
+        const uName = document.getElementById('playerId').value || "Customer";
+        const desc = (type === 'MLBB') ? document.getElementById('diaPack').value : document.getElementById('bankName').value + " " + document.getElementById('transferAction').value;
+        await db.collection("sales").add({
+            description: desc, userName: uName, cost, salePrice: sale, profit: sale - cost,
+            type, dateKey: todayStr, timestamp: firebase.firestore.FieldValue.serverTimestamp()
+        });
+        document.getElementById('sale').value = ""; document.getElementById('playerId').value = "";
+    }
+
+    function loadSales() {
+        const sDate = document.getElementById('viewDate').value;
+        db.collection("sales").where("dateKey", "==", sDate).onSnapshot(snap => {
+            let stats = { mlbbCnt: 0, mlbbProf: 0, moneyCnt: 0, moneyProf: 0, totalSale: 0 };
+            let html = "";
+            snap.forEach(doc => {
+                const d = doc.data();
+                stats.totalSale += (d.salePrice || 0);
+                if(d.type === 'MLBB') { stats.mlbbCnt++; stats.mlbbProf += (d.profit || 0); }
+                else { stats.moneyCnt++; stats.moneyProf += (d.profit || 0); }
+                html += `<div class="list-item">
+                    <div class="item-info"><b>${d.description} (${d.userName})</b><small>${d.timestamp ? d.timestamp.toDate().toLocaleTimeString() : ''}</small></div>
+                    <div class="price-info"><span class="sale-amt">${(d.salePrice || 0).toLocaleString()} K</span><div class="profit-amt">+${(d.profit || 0).toLocaleString()} K</div></div>
+                    <button class="del-btn" onclick="deleteRec('${doc.id}')"><span class="material-icons">delete</span></button>
+                </div>`;
+            });
+            document.getElementById('allProfit').innerText = (stats.mlbbProf + stats.moneyProf).toLocaleString() + " K";
+            document.getElementById('totalSale').innerText = stats.totalSale.toLocaleString();
+            document.getElementById('mlbbProfitDisp').innerText = stats.mlbbProf.toLocaleString();
+            document.getElementById('moneyProfitDisp').innerText = stats.moneyProf.toLocaleString();
+            document.getElementById('salesList').innerHTML = html;
+        });
+    }
+
+    async function deleteRec(id) { if(prompt("Delete PIN:") === OWNER_PIN) await db.collection("sales").doc(id).delete(); }
+    function copySummary() {
+        const text = `📊 Report\n💎 Diamonds: ${document.getElementById('mlbbProfitDisp').innerText} Profit\n💸 Money: ${document.getElementById('moneyProfitDisp').innerText} Profit\n💰 Total Sale: ${document.getElementById('totalSale').innerText} K`;
+        navigator.clipboard.writeText(text); alert("Copied!");
+    }
+
+    syncAllDevices();
+    loadSales();
+</script>
+</body>
+</html>
